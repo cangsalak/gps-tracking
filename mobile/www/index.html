@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Personnel GPS Tracker</title>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #060c1a;
+            color: #e2e8f0;
+            font-family: system-ui, -apple-system, sans-serif;
+            text-align: center;
+            padding: 1.5rem;
+        }
+        .card {
+            max-width: 360px;
+            background: #111827;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 14px;
+            padding: 1.5rem;
+        }
+        button {
+            margin-top: 1rem;
+            padding: 0.65rem 1.25rem;
+            border: none;
+            border-radius: 8px;
+            background: #3b82f6;
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h3>กำลังเชื่อมต่อศูนย์ควบคุม GPS</h3>
+        <p style="font-size: 0.9rem; color: #94a3b8;">
+            หากหน้านี้แสดงขึ้น แสดงว่ายังไม่ได้ตั้งค่า <code>server.url</code> ใน <code>capacitor.config.json</code> หรืออุปกรณ์ยังไม่มีสัญญาณเครือข่าย
+        </p>
+        <button onclick="window.location.reload()">ลองเชื่อมต่อใหม่</button>
+    </div>
+</body>
+</html>

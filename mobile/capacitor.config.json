@@ -1,0 +1,19 @@
+{
+  "appId": "th.mil.gps.tracker",
+  "appName": "GPS Tracker",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://YOUR_SUBDOMAIN_HERE/login.php",
+    "cleartext": false,
+    "allowNavigation": [
+      "YOUR_SUBDOMAIN_HERE"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}

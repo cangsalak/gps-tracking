@@ -1,0 +1,18 @@
+{
+  "name": "gps-tracker-mobile",
+  "version": "1.0.0",
+  "description": "Capacitor Native Wrapper (Android & iOS) for Personnel Live GPS Tracking System with Background Geolocation",
+  "private": true,
+  "scripts": {
+    "cap:sync": "npx cap sync",
+    "cap:android": "npx cap open android",
+    "cap:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "^1.2.26",
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/ios": "^6.2.0"
+  }
+}

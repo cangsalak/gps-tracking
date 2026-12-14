@@ -1,0 +1,12 @@
+# Root .htaccess — Safe for both subdomain root (/) and subdirectory (/tracking/)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to internal directories
+    RewriteRule ^(src|config|database|logs|backups|scripts|tests|mobile)(/|$) - [F,L,NC]
+
+    # Prevent infinite rewrite loop: only rewrite on initial external request
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

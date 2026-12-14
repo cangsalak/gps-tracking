@@ -1,0 +1,18 @@
+# SQLite databases & server snapshots
+database/*.sqlite*
+backups/*.sqlite*
+
+# Logs & OS files
+logs/*.log
+.DS_Store
+**/.DS_Store
+
+# Node & Python caches
+mobile/node_modules/
+tests/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Environment & local overrides
+.env
+.env.local

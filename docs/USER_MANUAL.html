@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>คู่มือการใช้งานระบบติดตามตำแหน่งกำลังพล (พร้อมภาพประกอบ)</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Sarabun", "Noto Sans Thai", sans-serif; line-height: 1.7; color: #1e293b; max-width: 960px; margin: 0 auto; padding: 2rem 1.25rem; background: #f8fafc; }
+  .header-box { background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 1.75rem 2rem; border-radius: 12px; margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+  .header-box h1 { margin: 0; font-size: 1.5rem; }
+  .header-box p { margin: 0.25rem 0 0; opacity: 0.85; font-size: 0.95rem; }
+  .print-btn { background: #38bdf8; color: #0f172a; border: none; padding: 0.55rem 1rem; border-radius: 8px; font-weight: 700; cursor: pointer; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
+  h2 { color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 0.4rem; margin-top: 0; }
+  h3 { color: #1d4ed8; margin-top: 1.25rem; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.92rem; }
+  th, td { border: 1px solid #cbd5e1; padding: 0.6rem 0.75rem; text-align: left; }
+  th { background: #f1f5f9; font-weight: 700; }
+  code { background: #f1f5f9; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.88em; color: #0f172a; }
+  figure { margin: 1rem 0 0; text-align: center; }
+  figure img { max-width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+  figcaption { font-size: 0.85rem; color: #64748b; margin-top: 0.4rem; }
+  @media print { body { background: #fff; padding: 0; } .print-btn { display: none; } .card { box-shadow: none; break-inside: avoid; } }
+</style>
+</head>
+<body>
+  <div class="header-box">
+    <div>
+      <h1>คู่มือการใช้งานและสารบัญฟีเจอร์</h1>
+      <p>ระบบติดตามตำแหน่งกำลังพลแบบสด (Personnel Live GPS Tracking System)</p>
+    </div>
+    <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+  </div>
+
+  <div class="card">
+    <h2>1. สารบัญฟีเจอร์หลัก</h2>
+    <table>
+      <thead><tr><th>เมนู / หน้าจอ</th><th>URL</th><th>สิทธิ์</th><th>หน้าที่หลัก</th></tr></thead>
+      <tbody>
+        <tr><td><strong>เข้าสู่ระบบ</strong></td><td><code>login.php</code></td><td>ทุกคน</td><td>เข้าสู่ระบบ, แสดง/ซ่อนรหัสผ่าน, แจ้งเตือน Caps Lock, จดจำชื่อผู้ใช้</td></tr>
+        <tr><td><strong>สมัครสมาชิก</strong></td><td><code>register.php</code></td><td>ทุกคน</td><td>สมัครด้วยรหัสลับรอบฝึก, รองรับคนเดิมกลับมาฝึกซ้ำในปีถัดไป</td></tr>
+        <tr><td><strong>ส่งพิกัดกำลังพล (PWA)</strong></td><td><code>tracker.php</code></td><td>PERSONNEL / TRAINEE</td><td>ส่งพิกัด GPS แบบ Realtime และ Offline-First (เก็บคิวในเครื่อง)</td></tr>
+        <tr><td><strong>แผนที่ติดตาม Realtime</strong></td><td><code>dashboard.php</code></td><td>ผู้บังคับบัญชา / Admin</td><td>ดูตำแหน่งกำลังพล (ONLINE/OFFLINE/LOGOUT), แผนการฝึก, และโหมด 3D</td></tr>
+        <tr><td><strong>เส้นทางย้อนหลัง</strong></td><td><code>history.php</code></td><td>ผู้บังคับบัญชา / Admin</td><td>ดูเส้นทางย้อนหลัง, ระยะทางรวม, Export CSV และโหมด 3D</td></tr>
+        <tr><td><strong>วัดระยะ / หาพื้นที่</strong></td><td><code>geofence.php</code></td><td>ผู้บังคับบัญชา / Admin</td><td>วัดระยะ, มุมทิศ, พื้นที่ (ตร.ม./ไร่-งาน-ตร.วา), พิกัด GPS/MGRS, Export CSV, เต็มจอ, 3D</td></tr>
+        <tr><td><strong>ข้อมูลส่วนตัว</strong></td><td>เมนูมุมขวาบน / <code>profile.php</code></td><td>ทุกคน</td><td>รูปโปรไฟล์, แก้ไข Username, ยศ, สังกัด, ตำแหน่ง, ข้อมูลการแพทย์</td></tr>
+        <tr><td><strong>ศูนย์บริหารจัดการ</strong></td><td><code>admin/index.php</code></td><td>Admin</td><td>กำลังพล, หน่วยฝึก, รอบการฝึก, วางแผนการฝึก 2 ขั้นตอน, RBAC และตั้งค่า</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>2. คู่มือสำหรับผู้ดูแลระบบ / ผู้ควบคุมการฝึก</h2>
+    <h3>2.1 ภาพรวมระบบ (Admin Center)</h3>
+    <p>ดูสถิติกำลังพล สถานะออนไลน์/ออฟไลน์/ออกระบบ และกิจกรรมล่าสุดได้จากหน้าแรกของศูนย์บริหารจัดการ</p>
+    <figure><img src="images/05_admin_overview.png" alt="ภาพรวมศูนย์บริหารจัดการ"><figcaption>หน้าภาพรวมศูนย์บริหารจัดการ (Admin Overview)</figcaption></figure>
+
+    <h3>2.2 สร้างรอบการฝึก &amp; จัดการกำลังพล</h3>
+    <ol>
+      <li>ไปที่ <strong>รอบการฝึก (Sessions)</strong> กด <strong>+ สร้างรอบการฝึกใหม่</strong> กำหนดตัวย่อ (Prefix) และรหัสลับ (Secret Code)</li>
+      <li>กดปุ่ม <strong>👥 กำลังพล</strong> เพื่อเลือกกำลังพลเข้าฝึก หรือกด <strong>เตะออก</strong> รายคน</li>
+      <li>ในหน้า <strong>จัดการกำลังพล</strong> สามารถเพิ่ม/แก้ไขข้อมูล, ตำแหน่ง, รอบการฝึก และนำเข้า CSV</li>
+    </ol>
+    <figure><img src="images/09_admin_sessions.png" alt="รอบการฝึกทางยุทธวิธี"><figcaption>หน้าจัดการรอบการฝึก (Training Sessions) พร้อมปุ่มเลือก/เตะกำลังพล</figcaption></figure>
+    <figure><img src="images/06_admin_personnel.png" alt="จัดการข้อมูลกำลังพล"><figcaption>หน้าจัดการข้อมูลกำลังพล (Personnel Management)</figcaption></figure>
+
+    <h3>2.3 วางแผนการฝึกทางยุทธวิธี 2 ขั้นตอน (Training Planner)</h3>
+    <ol>
+      <li><strong>Step 1:</strong> เลือกรอบการฝึกที่ต้องการ แล้วกด <strong>เข้าสู่วางแผน Canvas →</strong></li>
+      <li><strong>Step 2:</strong> วาด Polygon, เส้นทาง (Polyline), สี่เหลี่ยม, วงกลม, วาดอิสระ หรือ <strong>ปักหมุด/สัญลักษณ์ยุทธวิธี</strong> พร้อมนำเข้าไฟล์ <strong>KML / KMZ</strong> และสลับดูมุมมอง <strong>3D</strong></li>
+    </ol>
+    <figure><img src="images/07_admin_tactical_planner.png" alt="วางแผนการฝึกทางยุทธวิธี"><figcaption>หน้าวางแผนการฝึกทางยุทธวิธี (Tactical Training Planner)</figcaption></figure>
+
+    <h3>2.4 แผนที่ติดตาม Realtime</h3>
+    <p>แสดงตำแหน่งกำลังพลแบบสด (<strong>น้ำเงิน</strong> = ONLINE, <strong>เหลือง</strong> = OFFLINE, <strong>แดง</strong> = LOGOUT) พร้อมแผนการฝึกที่กำหนดไว้ และปุ่มสลับโหมด <strong>3D</strong></p>
+    <figure><img src="images/01_dashboard_realtime.png" alt="แผนที่ติดตาม Realtime"><figcaption>หน้าแผนที่ติดตามกำลังพลแบบ Realtime (Dashboard)</figcaption></figure>
+
+    <h3>2.5 วัดระยะทาง / หาพื้นที่ &amp; เส้นทางย้อนหลัง</h3>
+    <p>หน้า <code>geofence.php</code> ซูมเข้าที่พิกัดตัวเองอัตโนมัติ วัดระยะทาง/พื้นที่ (ไร่-งาน-ตร.วา) สลับ GPS/MGRS ขยายเต็มจอ โหมด 3D และ Export CSV</p>
+    <figure><img src="images/04_measure_map.png" alt="วัดระยะและหาพื้นที่"><figcaption>หน้าวัดระยะทางและคำนวณพื้นที่</figcaption></figure>
+    <figure><img src="images/03_route_history.png" alt="เส้นทางย้อนหลัง"><figcaption>หน้าตรวจสอบเส้นทางย้อนหลัง</figcaption></figure>
+
+    <h3>2.6 กำหนดสิทธิ์และบทบาท (RBAC)</h3>
+    <figure><img src="images/08_admin_rbac.png" alt="RBAC"><figcaption>หน้ากำหนดสิทธิ์และบทบาท (RBAC)</figcaption></figure>
+  </div>
+
+  <div class="card">
+    <h2>3. คู่มือสำหรับกำลังพลผู้เข้ารับการฝึก (PERSONNEL / TRAINEE)</h2>
+    <ol>
+      <li><strong>เข้าสู่ระบบและสมัครสมาชิกครั้งแรก (<code>login.php</code> / <code>register.php</code>):</strong> กดสมัครสมาชิก → กรอกรหัสลับรอบฝึก → กรอกรหัสทหาร 10 หลัก, ยศ, ชื่อ-สกุล, สังกัด, ตำแหน่ง, ข้อมูลการแพทย์ และรหัสผ่าน</li>
+      <li><strong>คนเดิมกลับมาฝึกซ้ำในปีถัดไป:</strong> ล็อกอินเข้าหน้า <code>tracker.php</code> แล้วกรอกรหัสลับรอบฝึกใหม่เพื่อเข้าร่วม หรือกรอกรหัสทหารเดิม + รหัสผ่านเดิมในหน้า <code>register.php</code> ระบบจะใช้บัญชีเดิมให้ทันที</li>
+      <li><strong>ส่งพิกัด GPS (<code>tracker.php</code>):</strong> อนุญาต GPS ระบบจะส่งพิกัดอัตโนมัติและเก็บคิวออฟไลน์ในเครื่องเมื่อไม่มีสัญญาณ กด <strong>ออกจากระบบ</strong> เมื่อจบการฝึก</li>
+    </ol>
+    <figure><img src="images/00_login.png" alt="หน้าเข้าสู่ระบบ"><figcaption>หน้าเข้าสู่ระบบ (Login)</figcaption></figure>
+    <figure><img src="images/00_register.png" alt="หน้าสมัครสมาชิก"><figcaption>หน้าสมัครสมาชิกเข้ารับการฝึก (Register)</figcaption></figure>
+    <figure><img src="images/02_tracker_mobile.png" alt="Tracker PWA บนมือถือ"><figcaption>หน้าจอส่งพิกัด GPS สำหรับกำลังพลบนมือถือ (Tracker PWA)</figcaption></figure>
+  </div>
+</body>
+</html>

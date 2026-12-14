@@ -597,6 +597,8 @@ class AdminCenterApp {
                 this.manageSessionMembers(session);
             } else if (target.dataset.sessionAction === 'toggle') {
                 this.toggleSession(id, target.dataset.nextStatus);
+            } else if (target.dataset.sessionAction === 'next_phase') {
+                this.openNextPhaseForm(session);
             } else if (target.dataset.sessionAction === 'delete') {
                 this.deleteSession(id, session.session_name);
             }
@@ -635,38 +637,49 @@ class AdminCenterApp {
         };
     }
 
-    async openCreateSessionForm() {
+    async openCreateSessionForm(prefill = null) {
         const res = await Swal.fire({
-            title: 'สร้างรอบการฝึกใหม่',
+            title: prefill ? 'สร้างห้วงการฝึกถัดไป' : 'สร้างรอบการฝึกใหม่',
             width: '38rem',
             background: '#fff', color: '#212529',
             html: `
                 <div class="text-start">
                     <div class="mb-3">
                         <label for="swalSessName" class="form-label">ชื่อรอบการฝึก <span class="text-danger">*</span></label>
-                        <input id="swalSessName" class="form-control" type="text" maxlength="160" required>
+                        <input id="swalSessName" class="form-control" type="text" maxlength="160" value="${this.escapeHtml(prefill?.session_name || '')}" required>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <label for="swalSessPrefix" class="form-label">ตัวย่อรหัส</label>
-                            <input id="swalSessPrefix" class="form-control" type="text" placeholder="เช่น HMC-">
+                            <input id="swalSessPrefix" class="form-control" type="text" placeholder="เช่น HMC-" value="${this.escapeHtml(prefill?.prefix_code || '')}">
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <label for="swalSessSecret" class="form-label">รหัสลับเข้าร่วม</label>
-                            <input id="swalSessSecret" class="form-control" type="text" placeholder="เว้นว่างเพื่อให้ระบบสร้างรหัส">
+                            <input id="swalSessSecret" class="form-control" type="text" placeholder="เว้นว่างเพื่อให้ระบบสร้าง">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label for="swalSessPhaseCount" class="form-label">แบ่งจำนวนห้วง</label>
+                            <select id="swalSessPhaseCount" class="form-select">
+                                <option value="1" selected>1 รอบ (ปกติ)</option>
+                                <option value="2">2 ห้วง (ห้วง 1–2)</option>
+                                <option value="3">3 ห้วง (ห้วง 1–3)</option>
+                                <option value="4">4 ห้วง (ห้วง 1–4)</option>
+                                <option value="5">5 ห้วง (ห้วง 1–5)</option>
+                                <option value="6">6 ห้วง (ห้วง 1–6)</option>
+                            </select>
                         </div>
                     </div>
                     <div class="row g-2">
                         <div class="col-12 col-md-6">
                             <label for="swalSessStart" class="form-label">วันเวลาเริ่ม <span class="text-danger">*</span></label>
-                            <input id="swalSessStart" class="form-control" type="datetime-local" step="1" required>
+                            <input id="swalSessStart" class="form-control" type="datetime-local" step="1" value="${this.escapeHtml(prefill?.start_input || '')}" required>
                         </div>
                         <div class="col-12 col-md-6">
                             <label for="swalSessEnd" class="form-label">วันเวลาสิ้นสุด <span class="text-danger">*</span></label>
-                            <input id="swalSessEnd" class="form-control" type="datetime-local" step="1" required>
+                            <input id="swalSessEnd" class="form-control" type="datetime-local" step="1" value="${this.escapeHtml(prefill?.end_input || '')}" required>
                         </div>
                     </div>
-                    <small class="form-text">ระบุวันเวลาตามกำหนดการจริง ระบบจะไม่กำหนดช่วงเวลาให้อัตโนมัติ</small>
+                    <small class="form-text text-muted">หากเลือกแบ่งหลายห้วง ระบบจะสร้างห้วงที่ 1 เป็น <b>ACTIVE</b> และห้วงถัดไปเป็น <b>SCHEDULED</b> ให้เปิดทีละห้วง</small>
                 </div>
             `,
             showCancelButton: true,
@@ -684,11 +697,25 @@ class AdminCenterApp {
                     session_name: sessionName,
                     prefix_code: document.getElementById('swalSessPrefix').value.trim(),
                     secret_code: document.getElementById('swalSessSecret').value.trim(),
+                    phase_count: parseInt(document.getElementById('swalSessPhaseCount')?.value || '1', 10) || 1,
                     ...dates
                 };
             }
         });
         if (res.isConfirmed && res.value) await this.createSession(res.value);
+    }
+
+    openNextPhaseForm(session) {
+        const rawName = String(session.session_name || '').trim();
+        const m = rawName.match(/^(.*?)(?:\s*-\s*ห้วงที่\s*(\d+))?$/);
+        const base = (m && m[1] ? m[1] : rawName).trim();
+        const nextNum = m && m[2] ? (parseInt(m[2], 10) + 1) : 2;
+        this.openCreateSessionForm({
+            session_name: `${base} - ห้วงที่ ${nextNum}`,
+            prefix_code: session.prefix_code || '',
+            start_input: this.sessionDateTimeToInput(session.start_datetime),
+            end_input: this.sessionDateTimeToInput(session.end_datetime)
+        });
     }
 
     async loadSessions() {
@@ -735,6 +762,7 @@ class AdminCenterApp {
                             <td><span class="badge ${badgeClass}">${escapeHtml(s.status)}</span></td>
                             <td style="white-space: nowrap;">
                                 <button class="btn btn-primary" data-session-action="members" data-session-id="${Number(s.id)}" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">👥 กำลังพล</button>
+                                <button class="btn btn-secondary" data-session-action="next_phase" data-session-id="${Number(s.id)}" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;" title="สร้างห้วงถัดไปของการฝึกนี้">+ ห้วงถัดไป</button>
                                 <button class="btn btn-secondary" data-session-action="toggle" data-session-id="${Number(s.id)}" data-next-status="${toggleAction}" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">${toggleLabel}</button>
                                 <button class="btn btn-secondary" data-session-action="edit" data-session-id="${Number(s.id)}" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">แก้ไข</button>
                                 <button class="btn btn-danger" data-session-action="delete" data-session-id="${Number(s.id)}" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">ลบ</button>
@@ -749,23 +777,39 @@ class AdminCenterApp {
     }
 
     async createSession(session) {
+        const count = Math.max(1, Math.min(6, Number(session.phase_count) || 1));
         try {
-            const res = await fetch('../api/v1/admin/sessions.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrfToken },
-                body: JSON.stringify({
-                    action: 'create',
-                    ...session,
-                    status: 'ACTIVE'
-                })
-            });
-            const data = await res.json();
-            if (data.success) {
-                window.gpsAlert('สร้างรอบการฝึกสำเร็จ', '', 'success');
-                this.loadSessions();
-            } else {
-                window.gpsAlert('ผิดพลาด: ' + data.message, '', 'error');
+            for (let i = 1; i <= count; i++) {
+                const name = count > 1 ? `${session.session_name} - ห้วงที่ ${i}` : session.session_name;
+                const secret = session.secret_code
+                    ? (count > 1 ? `${session.secret_code}-${i}` : session.secret_code)
+                    : '';
+                const res = await fetch('../api/v1/admin/sessions.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrfToken },
+                    body: JSON.stringify({
+                        action: 'create',
+                        session_name: name,
+                        prefix_code: session.prefix_code,
+                        secret_code: secret,
+                        start_datetime: session.start_datetime,
+                        end_datetime: session.end_datetime,
+                        status: i === 1 ? 'ACTIVE' : 'SCHEDULED'
+                    })
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    window.gpsAlert('ผิดพลาด: ' + data.message, '', 'error');
+                    this.loadSessions();
+                    return;
+                }
             }
+            window.gpsAlert(
+                count > 1 ? `สร้างรอบการฝึก ${count} ห้วงสำเร็จ` : 'สร้างรอบการฝึกสำเร็จ',
+                count > 1 ? 'ห้วงที่ 1 เปิดใช้งานแล้ว ส่วนห้วงถัดไปตั้งเป็น SCHEDULED' : '',
+                'success'
+            );
+            this.loadSessions();
         } catch (e) {
             window.gpsAlert('สร้างรอบการฝึกไม่สำเร็จ', '', 'error');
         }

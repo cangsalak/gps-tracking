@@ -39,13 +39,15 @@ if (!$isSuperAdmin && $viewerUnitId <= 0) {
 $requestedUnitId = Request::input('unit_id') ? (int)Request::input('unit_id') : null;
 $unitId    = $isSuperAdmin ? $requestedUnitId : $viewerUnitId;
 $sessionId = Request::input('session_id') ? (int)Request::input('session_id') : null;
+$phaseFilter = trim((string)(Request::input('phase') ?? ''));
 $since     = Request::input('since');
 $includeViewerLocation = Request::input('include_viewer_location') === '1';
 
 $pdo = Database::getConnection();
 $isPgsql = Database::isPostgreSQL();
 
-// Ensure expired/completed training phases are closed before querying live map
+// Ensure phase columns & expired training sessions are synced before querying live map
+TrainingService::ensurePhaseSchema();
 TrainingService::syncExpiredSessions();
 $secHbSql = $isPgsql
     ? 'EXTRACT(EPOCH FROM (clock_timestamp() - ll.heartbeat_at))::int'
@@ -92,6 +94,9 @@ $selectedFields = $hasFullDetails
         ts.id AS tracking_session_id,
         ts.training_session_id,
         COALESCE(tr.session_name, 'ไม่ระบุรอบการฝึก') AS session_name,
+        tr.active_phase_label,
+        tsm.phase_label,
+        tsm.participation_status,
         ll.latitude,
         ll.longitude,
         ll.accuracy,
@@ -113,6 +118,7 @@ $selectedFields = $hasFullDetails
         p.address,
         p.emergency_contact_phone AS phone,
         p.profile_photo_path,
+        tsm.phase_label,
         ll.latitude,
         ll.longitude
     ";
@@ -130,6 +136,7 @@ $sql = "
         LIMIT 1
     )
     JOIN training_sessions tr ON ts.training_session_id = tr.id
+    LEFT JOIN training_session_members tsm ON tsm.training_session_id = ts.training_session_id AND tsm.user_id = u.id
     LEFT JOIN live_locations ll ON ll.user_id = u.id
     WHERE 1=1
 ";
@@ -144,10 +151,19 @@ if ($unitId !== null) {
 if ($sessionId !== null) {
     $sql .= ' AND ts.training_session_id = :session_id';
     $params['session_id'] = $sessionId;
-    $sql .= " AND (tr.status != 'ACTIVE' OR ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL)";
+    $sql .= " AND (tr.status != 'ACTIVE' OR ((ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL) AND COALESCE(tsm.participation_status, 'ASSIGNED') NOT IN ('COMPLETED', 'EXCUSED')))";
 } else {
-    // Default live map: ONLY show personnel in currently ACTIVE training phases
+    // Default live map: ONLY show personnel in currently ACTIVE training phases who have not finished their phase
     $sql .= " AND tr.status = 'ACTIVE' AND (ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL)";
+    $sql .= " AND COALESCE(tsm.participation_status, 'ASSIGNED') NOT IN ('COMPLETED', 'EXCUSED')";
+}
+
+if ($phaseFilter !== '') {
+    $sql .= ' AND tsm.phase_label = :phase_filter';
+    $params['phase_filter'] = $phaseFilter;
+} else {
+    // If the session specifies an active_phase_label (e.g. 'ห้วงที่ 2'), filter to that phase automatically
+    $sql .= " AND (tr.active_phase_label IS NULL OR tr.active_phase_label = '' OR tsm.phase_label = tr.active_phase_label OR tsm.phase_label IS NULL)";
 }
 
 if (!empty($since)) {

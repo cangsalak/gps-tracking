@@ -44,8 +44,29 @@ try {
             AuthMiddleware::requirePermission('SESSION_ASSIGN');
             $id = (int)($body['id'] ?? 0);
             $userIds = $body['user_ids'] ?? [];
-            $assigned = TrainingService::bulkAssignMembers($id, $userIds, (int)$user['id']);
+            $phaseLabel = isset($body['phase_label']) ? (string)$body['phase_label'] : null;
+            $assigned = TrainingService::bulkAssignMembers($id, $userIds, (int)$user['id'], $phaseLabel);
             Response::success(['assigned' => $assigned], "มอบหมายกำลังพล {$assigned} นายเรียบร้อยแล้ว");
+        } elseif ($action === 'set_active_phase') {
+            AuthMiddleware::requirePermission('SESSION_MANAGE');
+            $id = (int)($body['id'] ?? 0);
+            $phaseLabel = isset($body['phase_label']) ? (string)$body['phase_label'] : null;
+            TrainingService::setActivePhase($id, $phaseLabel, (int)$user['id']);
+            Response::success(null, $phaseLabel ? "เปิดแสดงเฉพาะ {$phaseLabel} บนแผนที่สดแล้ว" : 'แสดงทุกห้วงที่กำลังฝึกแล้ว');
+        } elseif ($action === 'update_member_phase') {
+            AuthMiddleware::requirePermission('SESSION_ASSIGN');
+            $id = (int)($body['id'] ?? 0);
+            $userId = (int)($body['user_id'] ?? 0);
+            $phaseLabel = array_key_exists('phase_label', $body) ? (string)($body['phase_label'] ?? '') : null;
+            $status = isset($body['participation_status']) ? (string)$body['participation_status'] : null;
+            TrainingService::updateMemberPhaseStatus($id, $userId, $phaseLabel, $status, (int)$user['id']);
+            Response::success(null, 'อัปเดตห้วง/สถานะกำลังพลเรียบร้อยแล้ว');
+        } elseif ($action === 'complete_phase') {
+            AuthMiddleware::requirePermission('SESSION_MANAGE');
+            $id = (int)($body['id'] ?? 0);
+            $phaseLabel = (string)($body['phase_label'] ?? '');
+            $cnt = TrainingService::completePhase($id, $phaseLabel, (int)$user['id']);
+            Response::success(['completed' => $cnt], "ปิดการฝึก {$phaseLabel} เรียบร้อย ({$cnt} นาย)");
         } elseif ($action === 'remove_member') {
             AuthMiddleware::requirePermission('SESSION_ASSIGN');
             $id = (int)($body['id'] ?? 0);

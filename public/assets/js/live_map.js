@@ -35,6 +35,7 @@ class LiveMapDashboard {
         // UI elements
         this.filterUnit = document.getElementById('filterUnit');
         this.filterSession = document.getElementById('filterSession');
+        this.filterPhase = document.getElementById('filterPhase');
         this.searchInput = document.getElementById('searchInput');
         this.personnelContainer = document.getElementById('personnelContainer');
         this.cntTotal = document.getElementById('cntTotal');
@@ -190,6 +191,7 @@ class LiveMapDashboard {
     initEventListeners() {
         this.searchInput?.addEventListener('input', () => this.renderPersonnelList());
         this.filterUnit?.addEventListener('change', () => this.fetchLiveLocations());
+        this.filterPhase?.addEventListener('change', () => this.fetchLiveLocations());
         this.filterSession?.addEventListener('change', () => {
             this.fetchLiveLocations();
             this.loadGeofences();
@@ -235,10 +237,12 @@ class LiveMapDashboard {
     async fetchLiveLocations() {
         const unitId = this.filterUnit?.value || '';
         const sessionId = this.filterSession?.value || '';
+        const phase = this.filterPhase?.value || '';
         let url = (window.gpsUrl ? window.gpsUrl('api/v1/tracking/live-locations.php') : 'api/v1/tracking/live-locations.php') + '?';
         if (this.includeViewerLocation) url += 'include_viewer_location=1&';
         if (unitId) url += `unit_id=${encodeURIComponent(unitId)}&`;
         if (sessionId) url += `session_id=${encodeURIComponent(sessionId)}&`;
+        if (phase) url += `phase=${encodeURIComponent(phase)}&`;
 
         try {
             const res = await fetch(url);
@@ -444,6 +448,7 @@ class LiveMapDashboard {
                     MGRS: <strong style="color:#b45309; font-family:monospace;">${this.escapeHtml(mgrsText)}</strong><br/>
                     ${this.renderGeoBadgeHtml(p.latitude, p.longitude)}
                     สังกัด: ${this.escapeHtml(p.unit_name)} (${this.escapeHtml(p.unit_code)})<br/>
+                    ${p.phase_label ? `ห้วงการฝึก: <strong style="color:#0284c7;">${this.escapeHtml(p.phase_label)}</strong><br/>` : ''}
                     สถานะ: <span style="font-weight:bold; color:${color};">${status}</span><br/>
                     ความเร็ว: <strong>${speedKmh} กม./ชม.</strong> | แม่นยำ: ±${accM} ม.<br/>
                     เวลา GPS จากอุปกรณ์: ${this.escapeHtml(gpsTime)}<br/>
@@ -901,11 +906,12 @@ class LiveMapDashboard {
 
             const speed = p.speed ? (p.speed * 3.6).toFixed(1) : '0.0';
             const gpsBadge = p.has_gps || p.latitude !== null ? '' : '<span class="text-muted ms-1">(ไม่มีพิกัด)</span>';
+            const phasePill = p.phase_label ? `<span class="badge bg-info bg-opacity-25 text-info ms-1" style="font-size:0.65rem;">${this.escapeHtml(p.phase_label)}</span>` : '';
 
             return `
                 <div class="personnel-item ${alertCardClass}" onclick="window.dashboardApp.focusPersonnel(${p.user_id})">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <strong class="text-white small">${this.escapeHtml(displayName)}</strong>
+                        <strong class="text-white small">${this.escapeHtml(displayName)}${phasePill}</strong>
                         <span class="badge-status ${badgeCls}">
                             <span class="pulse-dot"></span>${status}
                         </span>

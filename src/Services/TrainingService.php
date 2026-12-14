@@ -12,13 +12,43 @@ use PDO;
  */
 class TrainingService
 {
+    private static bool $phaseSchemaReady = false;
+
+    public static function ensurePhaseSchema(): void
+    {
+        if (self::$phaseSchemaReady) {
+            return;
+        }
+        $pdo = Database::getConnection();
+        try {
+            if (Database::isPostgreSQL()) {
+                $pdo->exec('ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS active_phase_label VARCHAR(100) NULL');
+                $pdo->exec('ALTER TABLE training_session_members ADD COLUMN IF NOT EXISTS phase_label VARCHAR(100) NULL');
+            } else {
+                $tsCols = array_column($pdo->query('PRAGMA table_info(training_sessions)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                if (!in_array('active_phase_label', $tsCols, true)) {
+                    $pdo->exec('ALTER TABLE training_sessions ADD COLUMN active_phase_label VARCHAR(100) NULL');
+                }
+                $tsmCols = array_column($pdo->query('PRAGMA table_info(training_session_members)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                if (!in_array('phase_label', $tsmCols, true)) {
+                    $pdo->exec('ALTER TABLE training_session_members ADD COLUMN phase_label VARCHAR(100) NULL');
+                }
+            }
+        } catch (\Throwable $e) {
+            // Ignore if columns already exist or permission is read-only
+        }
+        self::$phaseSchemaReady = true;
+    }
+
     public static function listSessions(?string $status = null, ?int $unitId = null): array
     {
+        self::ensurePhaseSchema();
         $pdo = Database::getConnection();
         $sql = '
             SELECT ts.id, ts.session_name, ts.prefix_code, ts.secret_code, ts.start_datetime, ts.end_datetime, ts.status,
-                   ts.created_by, u.full_name as created_by_name, ts.created_at,
-                   (SELECT COUNT(*) FROM training_session_members WHERE training_session_id = ts.id) as total_trainees
+                   ts.active_phase_label, ts.created_by, u.full_name as created_by_name, ts.created_at,
+                   (SELECT COUNT(*) FROM training_session_members WHERE training_session_id = ts.id) as total_trainees,
+                   (SELECT COUNT(*) FROM training_session_members WHERE training_session_id = ts.id AND participation_status NOT IN (\'COMPLETED\', \'EXCUSED\')) as active_trainees
             FROM training_sessions ts
             JOIN users u ON ts.created_by = u.id
             WHERE 1=1
@@ -62,6 +92,7 @@ class TrainingService
             JOIN training_session_members tsm ON ts.id = tsm.training_session_id
             WHERE tsm.user_id = :user_id
               AND ts.status = 'ACTIVE'
+              AND tsm.participation_status NOT IN ('COMPLETED', 'EXCUSED')
               AND {$endClause}
             ORDER BY ts.id DESC
             LIMIT 1
@@ -350,17 +381,26 @@ class TrainingService
         ");
     }
 
-    public static function bulkAssignMembers(int $sessionId, array $userIds, int $actorId): int
+    public static function bulkAssignMembers(int $sessionId, array $userIds, int $actorId, ?string $phaseLabel = null): int
     {
+        self::ensurePhaseSchema();
         $pdo = Database::getConnection();
+        $phase = $phaseLabel !== null && trim($phaseLabel) !== '' ? trim($phaseLabel) : null;
         $assigned = 0;
         $stmt = $pdo->prepare("
-            INSERT INTO training_session_members (training_session_id, user_id, participation_status, assigned_at)
-            VALUES (:sid, :uid, 'ASSIGNED', clock_timestamp())
-            ON CONFLICT (training_session_id, user_id) DO NOTHING
+            INSERT INTO training_session_members (training_session_id, user_id, participation_status, phase_label, assigned_at)
+            VALUES (:sid, :uid, 'ASSIGNED', :phase, clock_timestamp())
+            ON CONFLICT (training_session_id, user_id) DO UPDATE SET
+                phase_label = COALESCE(:phase_upd, training_session_members.phase_label),
+                participation_status = 'ASSIGNED'
         ");
         foreach ($userIds as $uid) {
-            $stmt->execute(['sid' => $sessionId, 'uid' => (int)$uid]);
+            $stmt->execute([
+                'sid' => $sessionId,
+                'uid' => (int)$uid,
+                'phase' => $phase,
+                'phase_upd' => $phase,
+            ]);
             $assigned += $stmt->rowCount();
         }
         AuditService::log('TRAINING_BULK_ASSIGN', $actorId, 'TRAINING_SESSION', (string)$sessionId);
@@ -369,19 +409,104 @@ class TrainingService
 
     public static function getSessionMembers(int $sessionId): array
     {
+        self::ensurePhaseSchema();
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare("
-            SELECT tsm.user_id, tsm.participation_status, tsm.assigned_at,
+            SELECT tsm.user_id, tsm.participation_status, tsm.phase_label, tsm.assigned_at,
                    u.username, u.full_name, u.personnel_id, un.unit_name, p.rank
             FROM training_session_members tsm
             JOIN users u ON tsm.user_id = u.id
             JOIN units un ON u.unit_id = un.id
             LEFT JOIN personnel_profiles p ON u.id = p.user_id
             WHERE tsm.training_session_id = :sid
-            ORDER BY u.id ASC
+            ORDER BY COALESCE(tsm.phase_label, ''), u.id ASC
         ");
         $stmt->execute(['sid' => $sessionId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function setActivePhase(int $sessionId, ?string $phaseLabel, int $actorId): bool
+    {
+        self::ensurePhaseSchema();
+        $pdo = Database::getConnection();
+        $phase = $phaseLabel !== null && trim($phaseLabel) !== '' ? trim($phaseLabel) : null;
+        $stmt = $pdo->prepare("
+            UPDATE training_sessions
+            SET active_phase_label = :phase, updated_at = clock_timestamp()
+            WHERE id = :id
+        ");
+        $stmt->execute(['phase' => $phase, 'id' => $sessionId]);
+        AuditService::log('TRAINING_ACTIVE_PHASE', $actorId, 'TRAINING_SESSION', "{$sessionId}_" . ($phase ?? 'ALL'));
+        return true;
+    }
+
+    public static function updateMemberPhaseStatus(int $sessionId, int $userId, ?string $phaseLabel, ?string $status, int $actorId): bool
+    {
+        self::ensurePhaseSchema();
+        $pdo = Database::getConnection();
+        $phase = $phaseLabel !== null ? (trim($phaseLabel) !== '' ? trim($phaseLabel) : null) : null;
+
+        if ($phaseLabel !== null) {
+            $stmt = $pdo->prepare("
+                UPDATE training_session_members
+                SET phase_label = :phase
+                WHERE training_session_id = :sid AND user_id = :uid
+            ");
+            $stmt->execute(['phase' => $phase, 'sid' => $sessionId, 'uid' => $userId]);
+        }
+
+        if ($status !== null && in_array($status, ['ASSIGNED', 'CHECKED_IN', 'ACTIVE', 'EXCUSED', 'COMPLETED'], true)) {
+            $stmt = $pdo->prepare("
+                UPDATE training_session_members
+                SET participation_status = :st
+                WHERE training_session_id = :sid AND user_id = :uid
+            ");
+            $stmt->execute(['st' => $status, 'sid' => $sessionId, 'uid' => $userId]);
+
+            if (in_array($status, ['COMPLETED', 'EXCUSED'], true)) {
+                $pdo->prepare("
+                    UPDATE tracking_sessions
+                    SET tracking_status = 'STOPPED', ended_at = CURRENT_TIMESTAMP
+                    WHERE training_session_id = :sid AND user_id = :uid AND tracking_status = 'ACTIVE'
+                ")->execute(['sid' => $sessionId, 'uid' => $userId]);
+            }
+        }
+
+        AuditService::log('TRAINING_MEMBER_PHASE_UPDATE', $actorId, 'TRAINING_SESSION', "{$sessionId}_user_{$userId}");
+        return true;
+    }
+
+    public static function completePhase(int $sessionId, string $phaseLabel, int $actorId): int
+    {
+        self::ensurePhaseSchema();
+        $pdo = Database::getConnection();
+        $phase = trim($phaseLabel);
+        if ($phase === '') {
+            throw new \InvalidArgumentException('กรุณาระบุชื่อห้วงการฝึก');
+        }
+
+        $memStmt = $pdo->prepare("
+            UPDATE training_session_members
+            SET participation_status = 'COMPLETED'
+            WHERE training_session_id = :sid AND phase_label = :phase
+              AND participation_status NOT IN ('COMPLETED', 'EXCUSED')
+        ");
+        $memStmt->execute(['sid' => $sessionId, 'phase' => $phase]);
+        $count = $memStmt->rowCount();
+
+        $pdo->prepare("
+            UPDATE tracking_sessions
+            SET tracking_status = 'STOPPED', ended_at = CURRENT_TIMESTAMP
+            WHERE training_session_id = :sid
+              AND tracking_status = 'ACTIVE'
+              AND user_id IN (
+                  SELECT user_id FROM training_session_members
+                  WHERE training_session_id = :sid2 AND phase_label = :phase2
+              )
+        ")->execute(['sid' => $sessionId, 'sid2' => $sessionId, 'phase2' => $phase]);
+
+        AuditService::log('TRAINING_PHASE_COMPLETE', $actorId, 'TRAINING_SESSION', "{$sessionId}_{$phase}");
+        return $count;
     }
 
     public static function removeMember(int $sessionId, int $userId, int $actorId): bool

@@ -723,7 +723,10 @@ class AdminCenterApp {
                     return `
                         <tr>
                             <td>${s.id}</td>
-                            <td><strong>${escapeHtml(s.session_name)}</strong></td>
+                            <td>
+                                <strong>${escapeHtml(s.session_name)}</strong>
+                                ${s.active_phase_label ? `<div><span class="badge" style="background:rgba(14,165,233,0.2); color:#38bdf8; font-size:0.7rem;">🏷️ แสดงเฉพาะ: ${escapeHtml(s.active_phase_label)}</span></div>` : ''}
+                            </td>
                             <td><code style="color:#38bdf8;">${escapeHtml(s.prefix_code || '-')}</code></td>
                             <td><code style="color:#fbbf24; font-weight:700;">${escapeHtml(s.secret_code || '-')}</code></td>
                             <td>${escapeHtml(displayedStart)}</td>
@@ -792,17 +795,69 @@ class AdminCenterApp {
             if (enrolledCnt) enrolledCnt.textContent = String(members.length);
 
             if (enrolledEl) {
+                const phaseOpts = ['', 'ห้วงที่ 1', 'ห้วงที่ 2', 'ห้วงที่ 3', 'ห้วงที่ 4'];
                 enrolledEl.innerHTML = members.length === 0
                     ? '<div class="text-muted small py-2 text-center">ยังไม่มีกำลังพลในรอบการฝึกนี้</div>'
-                    : members.map(m => `
-                        <div class="d-flex justify-content-between align-items-center border-bottom py-1 px-1">
-                            <div class="small text-truncate me-2">
+                    : members.map(m => {
+                        const isDone = ['COMPLETED', 'EXCUSED'].includes(String(m.participation_status || '').toUpperCase());
+                        return `
+                        <div class="d-flex justify-content-between align-items-center border-bottom py-1 px-1 gap-1">
+                            <div class="small text-truncate me-1" style="min-width:0; flex:1;">
                                 <strong>${self.escapeHtml((m.rank ? m.rank + ' ' : '') + (m.full_name || m.username))}</strong>
+                                ${isDone ? '<span class="badge bg-secondary ms-1" style="font-size:0.65rem;">จบห้วงแล้ว</span>' : ''}
                                 <div class="text-muted" style="font-size:0.72rem;">${self.escapeHtml(m.personnel_id || '')} • ${self.escapeHtml(m.unit_name || '-')}</div>
                             </div>
-                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 sm-kick-btn" data-uid="${Number(m.user_id)}">เตะออก</button>
-                        </div>
-                    `).join('');
+                            <select class="form-select form-select-sm sm-phase-sel" data-uid="${Number(m.user_id)}" style="width:96px; font-size:0.72rem;">
+                                ${phaseOpts.map(ph => `<option value="${ph}" ${(m.phase_label || '') === ph ? 'selected' : ''}>${ph || 'ไม่ระบุห้วง'}</option>`).join('')}
+                            </select>
+                            <button type="button" class="btn btn-sm ${isDone ? 'btn-outline-success' : 'btn-outline-warning'} py-0 px-1 sm-status-btn"
+                                data-uid="${Number(m.user_id)}" data-next-status="${isDone ? 'ASSIGNED' : 'COMPLETED'}" style="font-size:0.7rem;"
+                                title="${isDone ? 'เปิดให้ฝึกต่อ' : 'จบการฝึกห้วงของคนนี้ (ซ่อนจากแผนที่สด)'}">
+                                ${isDone ? 'เปิดฝึก' : 'จบแล้ว'}
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 sm-kick-btn" data-uid="${Number(m.user_id)}" style="font-size:0.7rem;">ลบ</button>
+                        </div>`;
+                    }).join('');
+
+                enrolledEl.querySelectorAll('.sm-phase-sel').forEach(sel => {
+                    sel.addEventListener('change', async () => {
+                        const uid = Number(sel.dataset.uid);
+                        try {
+                            const res = await fetch('../api/v1/admin/sessions.php', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrfToken },
+                                body: JSON.stringify({ action: 'update_member_phase', id: sid, user_id: uid, phase_label: sel.value })
+                            });
+                            const data = await res.json();
+                            if (!res.ok || !data.success) throw new Error(data.message || 'อัปเดตห้วงไม่สำเร็จ');
+                            if (window.showGpsToast) window.showGpsToast('อัปเดตห้วงแล้ว', 'success');
+                        } catch (err) {
+                            if (window.showGpsToast) window.showGpsToast(err.message, 'error');
+                        }
+                    });
+                });
+
+                enrolledEl.querySelectorAll('.sm-status-btn').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const uid = Number(btn.dataset.uid);
+                        const nextSt = btn.dataset.nextStatus;
+                        btn.disabled = true;
+                        try {
+                            const res = await fetch('../api/v1/admin/sessions.php', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrfToken },
+                                body: JSON.stringify({ action: 'update_member_phase', id: sid, user_id: uid, participation_status: nextSt })
+                            });
+                            const data = await res.json();
+                            if (!res.ok || !data.success) throw new Error(data.message || 'อัปเดตสถานะไม่สำเร็จ');
+                            await renderModalContent();
+                            self.loadSessions();
+                        } catch (err) {
+                            btn.disabled = false;
+                            if (window.showGpsToast) window.showGpsToast(err.message, 'error');
+                        }
+                    });
+                });
 
                 enrolledEl.querySelectorAll('.sm-kick-btn').forEach(btn => {
                     btn.addEventListener('click', async () => {
@@ -864,17 +919,37 @@ class AdminCenterApp {
             showCancelButton: true,
             cancelButtonText: 'ปิด',
             html: `
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 mb-3 rounded border bg-light text-start">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <strong class="small">🏷️ ห้วงที่กำลังแสดงบนแผนที่สด:</strong>
+                        <select id="smActivePhaseSelect" class="form-select form-select-sm" style="width:auto;">
+                            <option value="" ${!session.active_phase_label ? 'selected' : ''}>ทุกห้วงที่ยังไม่จบ</option>
+                            <option value="ห้วงที่ 1" ${session.active_phase_label === 'ห้วงที่ 1' ? 'selected' : ''}>ห้วงที่ 1</option>
+                            <option value="ห้วงที่ 2" ${session.active_phase_label === 'ห้วงที่ 2' ? 'selected' : ''}>ห้วงที่ 2</option>
+                            <option value="ห้วงที่ 3" ${session.active_phase_label === 'ห้วงที่ 3' ? 'selected' : ''}>ห้วงที่ 3</option>
+                            <option value="ห้วงที่ 4" ${session.active_phase_label === 'ห้วงที่ 4' ? 'selected' : ''}>ห้วงที่ 4</option>
+                        </select>
+                        <button type="button" id="smBtnSaveActivePhase" class="btn btn-sm btn-primary py-0 px-2">บันทึกห้วงแสดงผล</button>
+                    </div>
+                    <button type="button" id="smBtnCompletePhase" class="btn btn-sm btn-warning py-0 px-2 fw-semibold">✔ จบทั้งห้วงที่เลือก</button>
+                </div>
                 <div class="row g-3 text-start">
-                    <div class="col-md-6">
+                    <div class="col-md-7">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <strong class="small">กำลังพลในรอบฝึก (<span id="smEnrolledCount">0</span> นาย)</strong>
                         </div>
                         <div id="smEnrolledList" class="border rounded p-2" style="max-height:320px; overflow-y:auto;">กำลังโหลด...</div>
                     </div>
-                    <div class="col-md-6">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <strong class="small">เลือกกำลังพลเข้าฝึก</strong>
-                            <button type="button" id="smBtnEnrollSelected" class="btn btn-sm btn-primary py-0 px-2">+ เพิ่มเข้าการฝึก</button>
+                    <div class="col-md-5">
+                        <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                            <select id="smAssignPhaseSelect" class="form-select form-select-sm" style="width:auto;">
+                                <option value="">ไม่ระบุห้วง</option>
+                                <option value="ห้วงที่ 1">ห้วงที่ 1</option>
+                                <option value="ห้วงที่ 2">ห้วงที่ 2</option>
+                                <option value="ห้วงที่ 3">ห้วงที่ 3</option>
+                                <option value="ห้วงที่ 4">ห้วงที่ 4</option>
+                            </select>
+                            <button type="button" id="smBtnEnrollSelected" class="btn btn-sm btn-primary py-0 px-2">+ เพิ่มเข้าฝึก</button>
                         </div>
                         <input type="text" id="smSearchCandidate" class="form-control form-control-sm mb-2" placeholder="ค้นหาชื่อ, รหัสกำลังพล, สังกัด...">
                         <div id="smCandidateList" class="border rounded p-2" style="max-height:280px; overflow-y:auto;">กำลังโหลด...</div>
@@ -883,19 +958,58 @@ class AdminCenterApp {
             `,
             didOpen: async () => {
                 await renderModalContent();
+                document.getElementById('smBtnSaveActivePhase')?.addEventListener('click', async () => {
+                    const phaseLabel = document.getElementById('smActivePhaseSelect')?.value || '';
+                    try {
+                        const res = await fetch('../api/v1/admin/sessions.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrfToken },
+                            body: JSON.stringify({ action: 'set_active_phase', id: sid, phase_label: phaseLabel })
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data.success) throw new Error(data.message || 'บันทึกไม่สำเร็จ');
+                        session.active_phase_label = phaseLabel || null;
+                        if (window.showGpsToast) window.showGpsToast(data.message || 'บันทึกห้วงสำเร็จ', 'success');
+                        self.loadSessions();
+                    } catch (err) {
+                        if (window.showGpsToast) window.showGpsToast(err.message, 'error');
+                    }
+                });
+                document.getElementById('smBtnCompletePhase')?.addEventListener('click', async () => {
+                    const phaseLabel = document.getElementById('smActivePhaseSelect')?.value || '';
+                    if (!phaseLabel) {
+                        if (window.showGpsToast) window.showGpsToast('กรุณาเลือกห้วงที่ต้องการจบการฝึกก่อน', 'warning');
+                        return;
+                    }
+                    try {
+                        const res = await fetch('../api/v1/admin/sessions.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrfToken },
+                            body: JSON.stringify({ action: 'complete_phase', id: sid, phase_label: phaseLabel })
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data.success) throw new Error(data.message || 'ปิดห้วงไม่สำเร็จ');
+                        if (window.showGpsToast) window.showGpsToast(data.message || 'ปิดห้วงสำเร็จ', 'success');
+                        await renderModalContent();
+                        self.loadSessions();
+                    } catch (err) {
+                        if (window.showGpsToast) window.showGpsToast(err.message, 'error');
+                    }
+                });
                 document.getElementById('smBtnEnrollSelected')?.addEventListener('click', async () => {
                     const checked = Array.from(document.querySelectorAll('.sm-cand-cb:checked')).map(el => Number(el.value));
                     if (checked.length === 0) {
                         if (window.showGpsToast) window.showGpsToast('กรุณาเลือกกำลังพลอย่างน้อย 1 นาย', 'warning');
                         return;
                     }
+                    const assignPhase = document.getElementById('smAssignPhaseSelect')?.value || '';
                     const btn = document.getElementById('smBtnEnrollSelected');
                     btn.disabled = true;
                     try {
                         const res = await fetch('../api/v1/admin/sessions.php', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrfToken },
-                            body: JSON.stringify({ action: 'bulk_assign', id: sid, user_ids: checked })
+                            body: JSON.stringify({ action: 'bulk_assign', id: sid, user_ids: checked, phase_label: assignPhase })
                         });
                         const data = await res.json();
                         if (!res.ok || !data.success) throw new Error(data.message || 'เพิ่มกำลังพลไม่สำเร็จ');

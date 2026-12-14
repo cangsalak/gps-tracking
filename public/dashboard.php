@@ -141,6 +141,15 @@ require_once __DIR__ . '/../src/Views/sb_layout_head.php';
                         <?php endif; ?>
                     </select>
                 </div>
+                <div class="col-12 mt-1">
+                    <select id="filterPhase" class="form-select form-select-sm" aria-label="กรองตามห้วงการฝึก">
+                        <option value="">ทุกห้วงที่กำลังเปิด (Active Phase)</option>
+                        <option value="ห้วงที่ 1">ห้วงที่ 1</option>
+                        <option value="ห้วงที่ 2">ห้วงที่ 2</option>
+                        <option value="ห้วงที่ 3">ห้วงที่ 3</option>
+                        <option value="ห้วงที่ 4">ห้วงที่ 4</option>
+                    </select>
+                </div>
             </div>
         </div>
 

@@ -38,6 +38,15 @@
                 <label for="cfgRetentionDays" class="form-label">ระยะเวลาเก็บประวัติพิกัด GPS (วัน):</label>
                 <input type="number" id="cfgRetentionDays" class="form-control" value="90" min="7" max="730">
             </div>
+
+            <div class="form-group">
+                <label for="cfgEsp32Token" class="form-label">ESP32 Device Token (สำหรับการ์ด/บอร์ด ESP32):</label>
+                <div style="display:flex; gap:0.5rem;">
+                    <input type="text" id="cfgEsp32Token" class="form-control" placeholder="ระบุ Token หรือกดสุ่มเพื่อสร้าง">
+                    <button type="button" id="btnGenEsp32Token" class="btn btn-secondary" style="white-space:nowrap;">🎲 สุ่ม Token</button>
+                </div>
+                <small style="color: #6c757d;">ใช้กรอกในหน้าตั้งค่าบนจอ ESP32 เพื่อเชื่อมต่อ <code>api/v1/esp32/ingest.php</code></small>
+            </div>
         </div>
     </div>
 

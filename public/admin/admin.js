@@ -2029,7 +2029,8 @@ class AdminCenterApp {
                 { key: 'gps_tracking_interval_seconds', value: parseInt(document.getElementById('cfgGpsInterval').value, 10) },
                 { key: 'offline_sync_batch_size', value: parseInt(document.getElementById('cfgSyncBatch').value, 10) },
                 { key: 'stale_location_timeout_seconds', value: parseInt(document.getElementById('cfgStaleTimeout').value, 10) },
-                { key: 'retention_gps_days', value: parseInt(document.getElementById('cfgRetentionDays').value, 10) }
+                { key: 'retention_gps_days', value: parseInt(document.getElementById('cfgRetentionDays').value, 10) },
+                { key: 'esp32_device_token', value: (document.getElementById('cfgEsp32Token')?.value || '').trim() }
             ];
 
             for (const s of settings) {
@@ -2084,6 +2085,20 @@ class AdminCenterApp {
                 if (s.offline_sync_batch_size) document.getElementById('cfgSyncBatch').value = s.offline_sync_batch_size.value;
                 if (s.stale_location_timeout_seconds) document.getElementById('cfgStaleTimeout').value = s.stale_location_timeout_seconds.value;
                 if (s.retention_gps_days) document.getElementById('cfgRetentionDays').value = s.retention_gps_days.value;
+                if (s.esp32_device_token && document.getElementById('cfgEsp32Token')) {
+                    document.getElementById('cfgEsp32Token').value = s.esp32_device_token.value || '';
+                }
+            }
+            const genBtn = document.getElementById('btnGenEsp32Token');
+            if (genBtn && !genBtn.dataset.bound) {
+                genBtn.dataset.bound = '1';
+                genBtn.addEventListener('click', () => {
+                    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+                    let tok = 'esp32_';
+                    for (let i = 0; i < 20; i++) tok += chars[Math.floor(Math.random() * chars.length)];
+                    const inp = document.getElementById('cfgEsp32Token');
+                    if (inp) inp.value = tok;
+                });
             }
         } catch (e) {
             console.error('Settings load error:', e);

@@ -88,6 +88,7 @@ class TrainingService
                 SELECT ts.id, ts.session_name, ts.start_datetime, ts.end_datetime, ts.status
                 FROM training_sessions ts
                 WHERE ts.status IN ('ACTIVE', 'SCHEDULED')
+                  AND {$endClause}
                 ORDER BY CASE WHEN ts.status = 'ACTIVE' THEN 0 ELSE 1 END, ts.id DESC
                 LIMIT 1
             ");
@@ -235,6 +236,9 @@ class TrainingService
             'status'      => $data['status'] ?? null,
             'id'          => $id
         ]);
+        if (isset($data['status']) && $data['status'] !== 'ACTIVE') {
+            self::closeSessionTracking($id);
+        }
         AuditService::log('TRAINING_SESSION_UPDATE', $actorId, 'TRAINING_SESSION', (string)$id);
         return true;
     }
@@ -281,8 +285,69 @@ class TrainingService
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare("UPDATE training_sessions SET status = :status, updated_at = clock_timestamp() WHERE id = :id");
         $stmt->execute(['status' => $status, 'id' => $id]);
+        if ($status !== 'ACTIVE') {
+            self::closeSessionTracking($id);
+        }
         AuditService::log('TRAINING_SESSION_STATUS', $actorId, 'TRAINING_SESSION', "{$id}_{$status}");
         return true;
+    }
+
+    /**
+     * Close all active tracking_sessions and mark assigned members as COMPLETED
+     * when a training session finishes or is archived.
+     */
+    public static function closeSessionTracking(int $trainingSessionId): void
+    {
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("
+            UPDATE tracking_sessions
+            SET tracking_status = 'STOPPED', ended_at = CURRENT_TIMESTAMP
+            WHERE training_session_id = :sid AND tracking_status = 'ACTIVE'
+        ");
+        $stmt->execute(['sid' => $trainingSessionId]);
+
+        $memStmt = $pdo->prepare("
+            UPDATE training_session_members
+            SET participation_status = 'COMPLETED'
+            WHERE training_session_id = :sid AND participation_status IN ('ASSIGNED', 'ACTIVE')
+        ");
+        $memStmt->execute(['sid' => $trainingSessionId]);
+    }
+
+    /**
+     * Automatically complete expired training sessions and stop orphaned tracking sessions
+     * so personnel from finished training phases no longer appear on the live map.
+     */
+    public static function syncExpiredSessions(): void
+    {
+        $pdo = Database::getConnection();
+        $expiredCond = Database::isPostgreSQL()
+            ? 'end_datetime < CURRENT_TIMESTAMP'
+            : 'datetime(end_datetime) < datetime(CURRENT_TIMESTAMP)';
+
+        $pdo->exec("
+            UPDATE training_sessions
+            SET status = 'COMPLETED', updated_at = clock_timestamp()
+            WHERE status = 'ACTIVE' AND {$expiredCond}
+        ");
+
+        $pdo->exec("
+            UPDATE tracking_sessions
+            SET tracking_status = 'STOPPED', ended_at = CURRENT_TIMESTAMP
+            WHERE tracking_status = 'ACTIVE'
+              AND training_session_id IN (
+                  SELECT id FROM training_sessions WHERE status IN ('COMPLETED', 'ARCHIVED', 'CANCELLED')
+              )
+        ");
+
+        $pdo->exec("
+            UPDATE training_session_members
+            SET participation_status = 'COMPLETED'
+            WHERE participation_status IN ('ASSIGNED', 'ACTIVE')
+              AND training_session_id IN (
+                  SELECT id FROM training_sessions WHERE status IN ('COMPLETED', 'ARCHIVED', 'CANCELLED')
+              )
+        ");
     }
 
     public static function bulkAssignMembers(int $sessionId, array $userIds, int $actorId): int

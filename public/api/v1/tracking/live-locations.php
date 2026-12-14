@@ -19,6 +19,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Middleware\AuthMiddleware;
 use App\Services\ProfilePhotoService;
+use App\Services\TrainingService;
 
 if (Request::getMethod() !== 'GET') {
     Response::error('Method not allowed. Use GET.', 405);
@@ -43,6 +44,9 @@ $includeViewerLocation = Request::input('include_viewer_location') === '1';
 
 $pdo = Database::getConnection();
 $isPgsql = Database::isPostgreSQL();
+
+// Ensure expired/completed training phases are closed before querying live map
+TrainingService::syncExpiredSessions();
 $secHbSql = $isPgsql
     ? 'EXTRACT(EPOCH FROM (clock_timestamp() - ll.heartbeat_at))::int'
     : "CAST((strftime('%s', 'now') - strftime('%s', ll.heartbeat_at)) AS INTEGER)";
@@ -118,16 +122,16 @@ $sql = "
     FROM users u
     JOIN units un ON u.unit_id = un.id
     LEFT JOIN personnel_profiles p ON p.user_id = u.id
-    LEFT JOIN tracking_sessions ts ON ts.id = (
+    JOIN tracking_sessions ts ON ts.id = (
         SELECT ts2.id
         FROM tracking_sessions ts2
         WHERE ts2.user_id = u.id
-        ORDER BY ts2.started_at DESC
+        ORDER BY ts2.started_at DESC, ts2.id DESC
         LIMIT 1
     )
-    LEFT JOIN training_sessions tr ON ts.training_session_id = tr.id
+    JOIN training_sessions tr ON ts.training_session_id = tr.id
     LEFT JOIN live_locations ll ON ll.user_id = u.id
-    WHERE (ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL)
+    WHERE 1=1
 ";
 
 $params = [];
@@ -140,6 +144,10 @@ if ($unitId !== null) {
 if ($sessionId !== null) {
     $sql .= ' AND ts.training_session_id = :session_id';
     $params['session_id'] = $sessionId;
+    $sql .= " AND (tr.status != 'ACTIVE' OR ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL)";
+} else {
+    // Default live map: ONLY show personnel in currently ACTIVE training phases
+    $sql .= " AND tr.status = 'ACTIVE' AND (ts.tracking_status = 'ACTIVE' OR ll.logout_at IS NOT NULL)";
 }
 
 if (!empty($since)) {

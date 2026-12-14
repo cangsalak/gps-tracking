@@ -114,13 +114,31 @@ require_once __DIR__ . '/../src/Views/sb_layout_head.php';
                 </div>
                 <?php endif; ?>
                 <div class="<?= $isSuperAdmin ? 'col-6' : 'col-12' ?>">
+                    <?php
+                    $activeSessions = array_values(array_filter($sessions, static fn($s) => ($s['status'] ?? '') === 'ACTIVE'));
+                    $pastSessions = array_values(array_filter($sessions, static fn($s) => ($s['status'] ?? '') !== 'ACTIVE'));
+                    $defaultSelectedSid = count($activeSessions) === 1 ? (int)$activeSessions[0]['id'] : 0;
+                    ?>
                     <select id="filterSession" class="form-select form-select-sm" aria-label="กรองตามรอบการฝึก">
-                        <option value="">ทุกรอบการฝึก</option>
-                        <?php foreach ($sessions as $s): ?>
-                            <option value="<?= $s['id'] ?>" <?= $s['status'] === 'ACTIVE' ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($s['session_name'], ENT_QUOTES, 'UTF-8') ?>
-                            </option>
-                        <?php endforeach; ?>
+                        <option value="" <?= $defaultSelectedSid === 0 ? 'selected' : '' ?>>ทุกรอบการฝึกที่กำลังเปิด (Active)</option>
+                        <?php if (!empty($activeSessions)): ?>
+                        <optgroup label="กำลังฝึก (Active)">
+                            <?php foreach ($activeSessions as $s): ?>
+                                <option value="<?= $s['id'] ?>" <?= (int)$s['id'] === $defaultSelectedSid ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($s['session_name'], ENT_QUOTES, 'UTF-8') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                        <?php endif; ?>
+                        <?php if (!empty($pastSessions)): ?>
+                        <optgroup label="จบการฝึกแล้ว / รอบอื่น">
+                            <?php foreach ($pastSessions as $s): ?>
+                                <option value="<?= $s['id'] ?>">
+                                    <?= htmlspecialchars($s['session_name'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars($s['status'], ENT_QUOTES, 'UTF-8') ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                        <?php endif; ?>
                     </select>
                 </div>
             </div>

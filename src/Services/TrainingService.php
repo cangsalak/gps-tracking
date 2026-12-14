@@ -43,6 +43,7 @@ class TrainingService
     public static function listSessions(?string $status = null, ?int $unitId = null): array
     {
         self::ensurePhaseSchema();
+        self::syncExpiredSessions();
         $pdo = Database::getConnection();
         $sql = '
             SELECT ts.id, ts.session_name, ts.prefix_code, ts.secret_code, ts.start_datetime, ts.end_datetime, ts.status,
@@ -82,6 +83,8 @@ class TrainingService
 
     public static function getActiveSessionForUser(int $userId): ?array
     {
+        self::ensurePhaseSchema();
+        self::syncExpiredSessions();
         $pdo = Database::getConnection();
         $endClause = Database::isPostgreSQL()
             ? 'CURRENT_TIMESTAMP <= ts.end_datetime'
@@ -162,13 +165,25 @@ class TrainingService
             )
         ");
 
+        $now = new DateTimeImmutable('now');
+        $computedStatus = $data['status'] ?? null;
+        if ($computedStatus === null || in_array($computedStatus, ['ACTIVE', 'SCHEDULED', 'COMPLETED'], true)) {
+            if ($now < $startDate) {
+                $computedStatus = 'SCHEDULED';
+            } elseif ($now > $endDate) {
+                $computedStatus = 'COMPLETED';
+            } else {
+                $computedStatus = 'ACTIVE';
+            }
+        }
+
         $stmt->execute([
             'session_name'   => trim($sessionName),
             'prefix_code'    => $prefix,
             'secret_code'    => $secret,
             'start_datetime' => $startDate->format('Y-m-d H:i:sP'),
             'end_datetime'   => $endDate->format('Y-m-d H:i:sP'),
-            'status'         => $data['status'] ?? 'ACTIVE',
+            'status'         => $computedStatus,
             'created_by'     => $creatorId,
         ]);
 
@@ -258,16 +273,27 @@ class TrainingService
                 updated_at = clock_timestamp()
             WHERE id = :id
         ");
+        $now = new DateTimeImmutable('now');
+        $nextStatus = $data['status'] ?? null;
+        if ($nextStatus === null) {
+            if ($now < $startDate) {
+                $nextStatus = 'SCHEDULED';
+            } elseif ($now > $endDate) {
+                $nextStatus = 'COMPLETED';
+            } else {
+                $nextStatus = 'ACTIVE';
+            }
+        }
         $stmt->execute([
             'name'        => $sessionName,
             'prefix_code' => $prefix,
             'secret_code' => isset($data['secret_code']) && trim((string)$data['secret_code']) !== '' ? trim((string)$data['secret_code']) : null,
             'start'       => $startDate->format('Y-m-d H:i:sP'),
             'end'         => $endDate->format('Y-m-d H:i:sP'),
-            'status'      => $data['status'] ?? null,
+            'status'      => $nextStatus,
             'id'          => $id
         ]);
-        if (isset($data['status']) && $data['status'] !== 'ACTIVE') {
+        if ($nextStatus !== 'ACTIVE') {
             self::closeSessionTracking($id);
         }
         AuditService::log('TRAINING_SESSION_UPDATE', $actorId, 'TRAINING_SESSION', (string)$id);
@@ -352,14 +378,26 @@ class TrainingService
     public static function syncExpiredSessions(): void
     {
         $pdo = Database::getConnection();
-        $expiredCond = Database::isPostgreSQL()
+        $isPgsql = Database::isPostgreSQL();
+        $activeWindowCond = $isPgsql
+            ? 'start_datetime <= CURRENT_TIMESTAMP AND end_datetime >= CURRENT_TIMESTAMP'
+            : 'datetime(start_datetime) <= datetime(CURRENT_TIMESTAMP) AND datetime(end_datetime) >= datetime(CURRENT_TIMESTAMP)';
+        $expiredCond = $isPgsql
             ? 'end_datetime < CURRENT_TIMESTAMP'
             : 'datetime(end_datetime) < datetime(CURRENT_TIMESTAMP)';
 
+        // Automatically activate SCHEDULED sessions whose start_datetime has arrived
+        $pdo->exec("
+            UPDATE training_sessions
+            SET status = 'ACTIVE', updated_at = clock_timestamp()
+            WHERE status = 'SCHEDULED' AND {$activeWindowCond}
+        ");
+
+        // Automatically complete ACTIVE or SCHEDULED sessions whose end_datetime has passed
         $pdo->exec("
             UPDATE training_sessions
             SET status = 'COMPLETED', updated_at = clock_timestamp()
-            WHERE status = 'ACTIVE' AND {$expiredCond}
+            WHERE status IN ('ACTIVE', 'SCHEDULED') AND {$expiredCond}
         ");
 
         $pdo->exec("
@@ -527,22 +565,23 @@ class TrainingService
     public static function deleteSession(int $sessionId, int $actorId): bool
     {
         $pdo = Database::getConnection();
-        $chk = $pdo->prepare("SELECT COUNT(*) FROM tracking_sessions WHERE training_session_id = :id");
-        $chk->execute(['id' => $sessionId]);
-        if ((int)$chk->fetchColumn() > 0) {
-            throw new \RuntimeException("ไม่สามารถลบรอบการฝึกที่มีประวัติการติดตาม GPS แล้ว (กรุณาเปลี่ยนสถานะเป็น COMPLETED แทน)");
-        }
 
         $pdo->beginTransaction();
         try {
-            $pdo->prepare("DELETE FROM training_session_members WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM alert_events WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM geofence_events WHERE geofence_id IN (SELECT id FROM geofences WHERE training_session_id = :id)")->execute(['id' => $sessionId]);
             $pdo->prepare("DELETE FROM geofences WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM training_areas WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM training_session_members WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM locations WHERE tracking_session_id IN (SELECT id FROM tracking_sessions WHERE training_session_id = :id)")->execute(['id' => $sessionId]);
+            $pdo->prepare("DELETE FROM tracking_sessions WHERE training_session_id = :id")->execute(['id' => $sessionId]);
+
             $stmt = $pdo->prepare("DELETE FROM training_sessions WHERE id = :id");
             $stmt->execute(['id' => $sessionId]);
             if ($stmt->rowCount() === 0) {
                 throw new \InvalidArgumentException("ไม่พบรอบการฝึกที่ต้องการลบ");
             }
-            AuditService::log('TRAINING_SESSION_DELETE', 'training_sessions', $sessionId, null, null, $actorId);
+            AuditService::log('TRAINING_SESSION_DELETE', $actorId, 'TRAINING_SESSION', (string)$sessionId);
             $pdo->commit();
             return true;
         } catch (\Throwable $e) {

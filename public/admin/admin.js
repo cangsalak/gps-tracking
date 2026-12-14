@@ -679,9 +679,62 @@ class AdminCenterApp {
                             <input id="swalSessEnd" class="form-control" type="datetime-local" step="1" value="${this.escapeHtml(prefill?.end_input || '')}" required>
                         </div>
                     </div>
-                    <small class="form-text text-muted">หากเลือกแบ่งหลายห้วง ระบบจะสร้างห้วงที่ 1 เป็น <b>ACTIVE</b> และห้วงถัดไปเป็น <b>SCHEDULED</b> ให้เปิดทีละห้วง</small>
+                    <div id="swalPhaseSchedulesWrap" class="mt-3 d-none">
+                        <label class="form-label fw-semibold small text-primary mb-1">กำหนดวันเวลาแต่ละห้วง (ระบบเปิด ACTIVE / ปิด COMPLETED อัตโนมัติตามวันเวลา)</label>
+                        <div id="swalPhaseScheduleList" class="border rounded p-2 bg-light" style="max-height:210px; overflow-y:auto;"></div>
+                    </div>
+                    <small class="form-text text-muted">ระบบจะเปิดใช้งาน <b>ACTIVE</b> และปิด <b>COMPLETED</b> ให้อัตโนมัติตามวันเวลาที่กำหนด</small>
                 </div>
             `,
+            didOpen: () => {
+                const countEl = document.getElementById('swalSessPhaseCount');
+                const startEl = document.getElementById('swalSessStart');
+                const endEl = document.getElementById('swalSessEnd');
+                const wrapEl = document.getElementById('swalPhaseSchedulesWrap');
+                const listEl = document.getElementById('swalPhaseScheduleList');
+
+                const renderPhaseInputs = () => {
+                    const cnt = parseInt(countEl?.value || '1', 10) || 1;
+                    if (!wrapEl || !listEl) return;
+                    if (cnt <= 1) {
+                        wrapEl.classList.add('d-none');
+                        listEl.innerHTML = '';
+                        return;
+                    }
+                    wrapEl.classList.remove('d-none');
+                    const baseStart = startEl?.value ? new Date(startEl.value) : null;
+                    const baseEnd = endEl?.value ? new Date(endEl.value) : null;
+                    const spanMs = (baseStart && baseEnd && baseEnd > baseStart) ? (baseEnd.getTime() - baseStart.getTime()) : (24 * 3600 * 1000);
+                    const toInput = (dt) => {
+                        const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000);
+                        return local.toISOString().slice(0, 19);
+                    };
+
+                    let html = '';
+                    for (let i = 1; i <= cnt; i++) {
+                        let sVal = '';
+                        let eVal = '';
+                        if (baseStart && Number.isFinite(baseStart.getTime())) {
+                            const ps = new Date(baseStart.getTime() + (i - 1) * spanMs);
+                            const pe = new Date(ps.getTime() + spanMs);
+                            sVal = toInput(ps);
+                            eVal = toInput(pe);
+                        }
+                        html += `
+                            <div class="row g-1 align-items-center mb-2">
+                                <div class="col-12 col-sm-2"><strong class="small">ห้วง ${i}</strong></div>
+                                <div class="col-6 col-sm-5"><input type="datetime-local" step="1" class="form-control form-control-sm swal-phase-start" data-phase="${i}" value="${sVal}"></div>
+                                <div class="col-6 col-sm-5"><input type="datetime-local" step="1" class="form-control form-control-sm swal-phase-end" data-phase="${i}" value="${eVal}"></div>
+                            </div>
+                        `;
+                    }
+                    listEl.innerHTML = html;
+                };
+
+                countEl?.addEventListener('change', renderPhaseInputs);
+                startEl?.addEventListener('change', renderPhaseInputs);
+                endEl?.addEventListener('change', renderPhaseInputs);
+            },
             showCancelButton: true,
             confirmButtonText: 'สร้างรอบการฝึก',
             cancelButtonText: 'ยกเลิก',
@@ -691,13 +744,34 @@ class AdminCenterApp {
                     Swal.showValidationMessage('กรุณาระบุชื่อรอบการฝึก');
                     return false;
                 }
+                const cnt = parseInt(document.getElementById('swalSessPhaseCount')?.value || '1', 10) || 1;
                 const dates = this.readSessionDateRange('swalSessStart', 'swalSessEnd');
                 if (!dates) return false;
+
+                const phases = [];
+                if (cnt > 1) {
+                    for (let i = 1; i <= cnt; i++) {
+                        const sInput = document.querySelector(`.swal-phase-start[data-phase="${i}"]`)?.value;
+                        const eInput = document.querySelector(`.swal-phase-end[data-phase="${i}"]`)?.value;
+                        if (!sInput || !eInput) {
+                            Swal.showValidationMessage(`กรุณาระบุวันเวลาเริ่มและสิ้นสุดของห้วงที่ ${i}`);
+                            return false;
+                        }
+                        const sd = new Date(sInput);
+                        const ed = new Date(eInput);
+                        if (!Number.isFinite(sd.getTime()) || !Number.isFinite(ed.getTime()) || ed <= sd) {
+                            Swal.showValidationMessage(`วันเวลาสิ้นสุดของห้วงที่ ${i} ต้องอยู่หลังวันเวลาเริ่ม`);
+                            return false;
+                        }
+                        phases.push({ start_datetime: sd.toISOString(), end_datetime: ed.toISOString() });
+                    }
+                }
                 return {
                     session_name: sessionName,
                     prefix_code: document.getElementById('swalSessPrefix').value.trim(),
                     secret_code: document.getElementById('swalSessSecret').value.trim(),
-                    phase_count: parseInt(document.getElementById('swalSessPhaseCount')?.value || '1', 10) || 1,
+                    phase_count: cnt,
+                    phases,
                     ...dates
                 };
             }
@@ -778,12 +852,14 @@ class AdminCenterApp {
 
     async createSession(session) {
         const count = Math.max(1, Math.min(6, Number(session.phase_count) || 1));
+        const phases = Array.isArray(session.phases) ? session.phases : [];
         try {
             for (let i = 1; i <= count; i++) {
                 const name = count > 1 ? `${session.session_name} - ห้วงที่ ${i}` : session.session_name;
                 const secret = session.secret_code
                     ? (count > 1 ? `${session.secret_code}-${i}` : session.secret_code)
                     : '';
+                const pDates = phases[i - 1] || { start_datetime: session.start_datetime, end_datetime: session.end_datetime };
                 const res = await fetch('../api/v1/admin/sessions.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrfToken },
@@ -792,9 +868,8 @@ class AdminCenterApp {
                         session_name: name,
                         prefix_code: session.prefix_code,
                         secret_code: secret,
-                        start_datetime: session.start_datetime,
-                        end_datetime: session.end_datetime,
-                        status: i === 1 ? 'ACTIVE' : 'SCHEDULED'
+                        start_datetime: pDates.start_datetime,
+                        end_datetime: pDates.end_datetime
                     })
                 });
                 const data = await res.json();
@@ -806,7 +881,7 @@ class AdminCenterApp {
             }
             window.gpsAlert(
                 count > 1 ? `สร้างรอบการฝึก ${count} ห้วงสำเร็จ` : 'สร้างรอบการฝึกสำเร็จ',
-                count > 1 ? 'ห้วงที่ 1 เปิดใช้งานแล้ว ส่วนห้วงถัดไปตั้งเป็น SCHEDULED' : '',
+                'ระบบจะปรับสถานะ ACTIVE / COMPLETED ให้อัตโนมัติตามวันเวลาที่กำหนด',
                 'success'
             );
             this.loadSessions();
@@ -1171,7 +1246,7 @@ class AdminCenterApp {
     }
 
     async deleteSession(id, name) {
-        if (!(await window.gpsConfirm(`ยืนยันลบรอบการฝึก "${name}"?`))) return;
+        if (!(await window.gpsConfirm(`ยืนยันลบรอบการฝึก "${name}"?`, 'การลบจะลบข้อมูลสมาชิกและประวัติติดตามของรอบการฝึกนี้ด้วย', 'ลบรอบการฝึก', 'warning'))) return;
         try {
             const res = await fetch('../api/v1/admin/sessions.php', {
                 method: 'POST',
